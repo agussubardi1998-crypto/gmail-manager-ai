@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gmail Manager AI</title>
+<style>
+:root{--bg:#0b1220;--panel:#131e30;--panel2:#1b2a40;--blue:#4285f4;--yellow:#fbbc04;--text:#edf3ff;--muted:#aab8ce;--red:#ef5350;--green:#34a853}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:20px 16px;background:linear-gradient(120deg,#102b50,#16253b);border-bottom:2px solid var(--yellow)}
+h1{font-size:22px;margin:0 0 6px}header p{margin:0;color:var(--muted);font-size:13px}
+main{max-width:850px;margin:auto;padding:14px}
+.card{background:var(--panel);border:1px solid #293a52;border-radius:14px;padding:15px;margin:12px 0}
+h2{font-size:17px;margin:0 0 12px}label{display:block;color:var(--muted);font-size:13px;margin:10px 0 5px}
+input,select{width:100%;background:#0c1727;border:1px solid #344863;border-radius:9px;color:white;padding:12px;font-size:15px}
+button{border:0;border-radius:10px;padding:12px 14px;font-weight:650;background:var(--blue);color:white;margin:5px 4px 5px 0}
+button.secondary{background:#2a3b53}button.warn{background:#b63c3c}button.gold{background:var(--yellow);color:#172033}
+.row{display:flex;flex-wrap:wrap;gap:5px}.row button{flex:1;min-width:120px}
+.note{font-size:13px;color:var(--muted);line-height:1.5}.status{padding:10px;border-radius:9px;background:#0c1727;color:var(--muted);margin:10px 0;word-break:break-word}
+.item{border-bottom:1px solid #293a52;padding:12px 0;display:flex;gap:10px}.item:last-child{border:0}.item input{width:20px;flex-shrink:0}.item b{display:block}.item small{color:var(--muted)}.snippet{font-size:13px;color:#c6d2e5;margin-top:5px}
+footer{text-align:center;padding:20px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<header><h1>📨 Gmail Manager</h1><p>Dashboard Gmail mobile • Google OAuth • Pilih email sebelum aksi massal</p></header>
+<main>
+<div class="card">
+<h2>1. Hubungkan Gmail</h2>
+<label>Google OAuth Client ID (Web Application)</label>
+<input id="clientId" placeholder="xxxx.apps.googleusercontent.com">
+<label>OAuth access token (diisi otomatis setelah login)</label>
+<div class="row"><button class="gold" onclick="login()">Login / Izinkan Gmail</button><button class="secondary" onclick="logout()">Keluar</button></div>
+<div class="status" id="status">Belum terhubung. Masukkan Client ID dari Google Cloud Console.</div>
+<p class="note">Aplikasi meminta izin Gmail modify agar bisa membaca, mengatur label, memindahkan, dan menghapus email. Token hanya disimpan sementara di halaman ini, tidak ditulis ke file.</p>
+</div>
+<div class="card">
+<h2>2. Cari & tampilkan email</h2>
+<label>Folder</label>
+<select id="folder"><option value="inbox">Inbox</option><option value="sent">Sent</option><option value="spam">Spam</option><option value="trash">Trash</option><option value="promotions">Promotions</option><option value="all">Semua email</option></select>
+<label>Query Gmail (opsional), contoh: from:promo OR judol OR judi</label>
+<input id="query" placeholder="Kata kunci atau operator Gmail">
+<label>Jumlah hasil (maks. 100)</label><select id="max"><option>25</option><option>50</option><option>100</option></select>
+<div class="row"><button onclick="loadMail()">Tampilkan email</button><button class="secondary" onclick="selectAll(true)">Pilih semua</button><button class="secondary" onclick="selectAll(false)">Batal pilih</button></div>
+<div id="results" class="status">Email akan tampil di sini setelah Gmail tersambung.</div>
+</div>
+<div class="card">
+<h2>3. Aksi untuk email terpilih</h2>
+<p class="note">Periksa pilihan email sebelum menjalankan tindakan. Penghapusan permanen tidak bisa dibatalkan.</p>
+<div class="row"><button onclick="modifySelected('trash')">Pindahkan ke Sampah</button><button class="secondary" onclick="modifySelected('unspam')">Tandai bukan spam</button><button class="warn" onclick="modifySelected('delete')">Hapus permanen</button></div>
+<div class="row"><button class="warn" onclick="emptyFolder('spam')">Kosongkan Spam</button><button class="warn" onclick="emptyFolder('trash')">Kosongkan Trash</button></div>
+</div>
+<div class="card">
+<h2>4. Panduan singkat dari Android</h2>
+<ol class="note">
+<li>Buka Google Cloud Console dan pilih project Gmail Manager.</li>
+<li>Pastikan Gmail API sudah Enabled.</li>
+<li>Google Auth Platform → Branding: isi nama aplikasi dan email.</li>
+<li>Audience: pilih External dan tambahkan Gmail lu sebagai Test User (jika mode testing).</li>
+<li>Clients → Create Client → Web application. Tambahkan Authorized JavaScript origin sesuai alamat hosting aplikasi.</li>
+<li>Salin Client ID ke kolom di atas. Jangan masukkan Client Secret ke halaman browser.</li>
+<li>File HTML ini harus dibuka dari alamat web HTTPS atau localhost; OAuth biasanya tidak berjalan bila dibuka langsung sebagai file.</li>
+</ol>
+<p class="note"><b>Penting:</b> File ini merupakan dashboard browser prototype. Untuk menjalankannya di HP, upload ke hosting HTTPS yang lu percaya (mis. hosting statis) atau jalankan di localhost melalui server lokal. Jangan publikkan aplikasi yang meminta akses Gmail tanpa memahami izin dan keamanan.</p>
+</div>
+</main><footer>Gmail Manager • prototype client-side • tidak terhubung ke ChatGPT secara otomatis</footer>
+<script>
+let token=null, selected=new Set(), mails=[];
+const scope='https://www.googleapis.com/auth/gmail.modify';
+function say(t){document.getElementById('status').textContent=t}
+function login(){
+ const id=document.getElementById('clientId').value.trim();
+ if(!id){say('Masukkan OAuth Client ID dulu.');return}
+ if(!window.google?.accounts?.oauth2){say('Library Google OAuth belum termuat. Perlu internet dan halaman HTTPS.');return}
+ const client=google.accounts.oauth2.initTokenClient({client_id:id,scope,callback:(r)=>{
+ if(r.error){say('Login gagal: '+r.error);return}
+ token=r.access_token;say('Terhubung! Token aktif sementara di halaman ini.');loadMail()
+ }});
+ client.requestAccessToken();
+}
+function logout(){token=null;mails=[];selected.clear();document.getElementById('results').textContent='Keluar. Token dihapus dari halaman.';say('Belum terhubung.')}
+function folderQuery(){let f=document.getElementById('folder').value;return f==='inbox'?'in:inbox':f==='sent'?'in:sent':f==='spam'?'in:spam':f==='trash'?'in:trash':f==='promotions'?'category:promotions':''}
+async function api(path,opts={}){if(!token)throw Error('Login Gmail dulu');let r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(opts.headers||{})}});let j=await r.json();if(!r.ok)throw Error(j.error?.message||r.status);return j}
+async function loadMail(){try{let q=[folderQuery(),document.getElementById('query').value.trim()].filter(Boolean).join(' ');let list=await api('messages?maxResults='+document.getElementById('max').value+'&q='+encodeURIComponent(q));mails=[];selected.clear();for(let m of (list.messages||[])){let x=await api('messages/'+m.id+'?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date');let h=x.payload?.headers||[];let get=n=>h.find(a=>a.name.toLowerCase()===n.toLowerCase())?.value||'';mails.push({id:m.id,threadId:m.threadId,from:get('From'),subject:get('Subject'),date:get('Date'),snippet:x.snippet||''})}render();say('Memuat '+mails.length+' email.');}catch(e){say(e.message)}}
+function render(){let el=document.getElementById('results');if(!mails.length){el.textContent='Tidak ada email ditemukan.';return}el.className='card';el.innerHTML=mails.map(m=>`<div class="item"><input type="checkbox" onchange="toggle('${m.id}',this.checked)" ${selected.has(m.id)?'checked':''}><div><b>${esc(m.subject||'(Tanpa subjek)')}</b><small>${esc(m.from)} • ${esc(m.date)}</small><div class="snippet">${esc(m.snippet)}</div></div></div>`).join('')}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function toggle(id,v){v?selected.add(id):selected.delete(id)}
+function selectAll(v){v?mails.forEach(m=>selected.add(m.id)):selected.clear();render()}
+async function modifySelected(action){if(!selected.size){say('Pilih email dulu.');return}if(action==='delete'&&!confirm('Hapus permanen '+selected.size+' email terpilih? Tidak bisa dibatalkan.'))return;try{for(let id of selected){if(action==='trash')await api('messages/'+id+'/trash',{method:'POST'});else if(action==='unspam')await api('messages/'+id+'/modify',{method:'POST',body:JSON.stringify({removeLabelIds:['SPAM'],addLabelIds:['INBOX']})});else await api('messages/'+id,{method:'DELETE'})}say('Aksi selesai untuk '+selected.size+' email.');selected.clear();loadMail()}catch(e){say('Gagal: '+e.message)}}
+async function emptyFolder(f){let label=f==='spam'?'SPAM':'TRASH';if(!confirm('Yakin kosongkan '+f.toUpperCase()+' secara permanen?'))return;if(!confirm('Konfirmasi kedua: email di folder '+f+' akan dihapus permanen.'))return;try{let list=await api('messages?maxResults=100&q=in:'+f);let arr=list.messages||[];for(let m of arr)await api('messages/'+m.id,{method:'DELETE'});say('Berhasil menghapus '+arr.length+' email dari '+f+'. Untuk lebih dari 100, jalankan lagi.')}catch(e){say('Gagal: '+e.message)}}
+</script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</body></html>
